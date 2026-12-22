@@ -1,0 +1,73 @@
+name: Fluent Flow Deploy
+
+on:
+  push:
+    branches:
+      - 'migration/**'
+
+concurrency:
+  group: fluent-flow-deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-install:
+    runs-on: ubuntu-latest
+    env:
+      SN_SDK_NODE_ENV: SN_SDK_CI_INSTALL
+      SN_SDK_AUTH_TYPE: basic
+      SN_SDK_INSTANCE_URL: https://${{ secrets.SN_INSTANCE }}
+      SN_SDK_USER: ${{ secrets.SN_USER }}
+      SN_SDK_USER_PWD: ${{ secrets.SN_PASSWORD }}
+      CALLBACK_URL: https://${{ secrets.SN_INSTANCE }}/api/x_ltpl_fluent_flow/migration_callback/result
+      BRANCH: ${{ github.ref_name }}
+      COMMIT_SHA: ${{ github.sha }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Report building
+        continue-on-error: true
+        run: |
+          jq -n --arg branch "$BRANCH" --arg sha "$COMMIT_SHA" \
+            '{branch: $branch, status: "building", build_log: "", commit_sha: $sha}' > payload.json
+          curl -sS -u "${{ secrets.SN_USER }}:${{ secrets.SN_PASSWORD }}" \
+            -H "Content-Type: application/json" -H "Accept: application/json" \
+            -X POST "$CALLBACK_URL" --data @payload.json
+
+      - name: Build (now-sdk build)
+        id: build
+        run: |
+          set -o pipefail
+          npx now-sdk build 2>&1 | tee build.log
+
+      - name: Install (now-sdk install)
+        id: install
+        run: |
+          set -o pipefail
+          npx now-sdk install 2>&1 | tee install.log
+
+      - name: Report result to ServiceNow
+        if: always()
+        run: |
+          if [ "${{ steps.build.outcome }}" = "success" ] && [ "${{ steps.install.outcome }}" = "success" ]; then
+            STATUS=installed
+          else
+            STATUS=build_failed
+          fi
+          touch build.log install.log
+          LOG=$( { echo "=== now-sdk build ==="; cat build.log; echo; echo "=== now-sdk install ==="; cat install.log; } | tail -c 60000 )
+          jq -n --arg branch "$BRANCH" --arg status "$STATUS" --arg log "$LOG" --arg sha "$COMMIT_SHA" \
+            '{branch: $branch, status: $status, build_log: $log, commit_sha: $sha}' > payload.json
+          curl -sS --fail-with-body -u "${{ secrets.SN_USER }}:${{ secrets.SN_PASSWORD }}" \
+            -H "Content-Type: application/json" -H "Accept: application/json" \
+            -X POST "$CALLBACK_URL" --data @payload.json
