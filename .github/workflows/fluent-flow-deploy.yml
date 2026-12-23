@@ -40,7 +40,7 @@ jobs:
         run: |
           jq -n --arg branch "$BRANCH" --arg sha "$COMMIT_SHA" \
             '{branch: $branch, status: "building", build_log: "", commit_sha: $sha}' > payload.json
-          curl -sS -u "${{ secrets.SN_USER }}:${{ secrets.SN_PASSWORD }}" \
+          curl -sS -u "$SN_SDK_USER:$SN_SDK_USER_PWD" \
             -H "Content-Type: application/json" -H "Accept: application/json" \
             -X POST "$CALLBACK_URL" --data @payload.json
 
@@ -68,6 +68,6 @@ jobs:
           LOG=$( { echo "=== now-sdk build ==="; cat build.log; echo; echo "=== now-sdk install ==="; cat install.log; } | tail -c 60000 )
           jq -n --arg branch "$BRANCH" --arg status "$STATUS" --arg log "$LOG" --arg sha "$COMMIT_SHA" \
             '{branch: $branch, status: $status, build_log: $log, commit_sha: $sha}' > payload.json
-          curl -sS --fail-with-body -u "${{ secrets.SN_USER }}:${{ secrets.SN_PASSWORD }}" \
+          curl -sS --fail-with-body -u "$SN_SDK_USER:$SN_SDK_USER_PWD" \
             -H "Content-Type: application/json" -H "Accept: application/json" \
             -X POST "$CALLBACK_URL" --data @payload.json
